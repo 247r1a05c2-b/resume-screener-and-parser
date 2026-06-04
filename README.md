@@ -135,6 +135,9 @@ DANGER_COLOR  = "#EF4444"
 | Low ATS score | Tailor your resume to include more keywords from the job description. |
 
 ---
+## Live Deployment
+
+https://resume-screener-1st.streamlit.app/
 
 ## 📄 License
 
