@@ -1,144 +1,79 @@
-# 🎯 AI Resume Parser & ATS Screener
+# AI Resume Intelligence & ATS Screener
 
-A production-ready Streamlit application for parsing resumes and screening candidates against a job description using an ATS (Applicant Tracking System) scoring engine.
+An integrated resume parsing and candidate-to-job matching application built with Streamlit. It accepts PDF/DOCX resumes, extracts structured candidate information, compares job-related skills and text against a job description, ranks candidates, and generates downloadable PDF reports.
 
----
-
-## ✨ Features
+## Features
 
 | Feature | Details |
 |---|---|
-| **Resume Parsing** | Extracts name, email, phone, LinkedIn, GitHub, skills, education, experience, certifications |
-| **ATS Scoring** | Weighted score (0–100) across skill match, keyword density, section completeness, contact info |
-| **Multi-resume Upload** | Upload and compare multiple candidates at once |
-| **Candidate Ranking** | Auto-ranks all candidates by ATS score |
-| **Interactive Charts** | Gauge, radar, skill match bar, keyword coverage, ranking bar |
-| **PDF Report Download** | Per-candidate professional PDF report |
-| **Dark Mode UI** | Sleek dark gradient design with responsive layout |
+| Resume parsing | PDF and DOCX extraction; name, email, phone, LinkedIn, GitHub, skills, education, experience and certifications |
+| Skill matching | Job-description skills, matched skills and missing skills |
+| TF-IDF matching | Word and bigram TF-IDF cosine similarity between resume text and job description |
+| Explainable score | 65% job-related skill match + 35% TF-IDF similarity when JD skills are identified |
+| Candidate ranking | Multi-resume ranking with score breakdowns |
+| Document quality | Section completeness and contact-field presence shown separately; not included in candidate ranking |
+| Reports | Per-candidate PDF report and interactive charts |
+| Privacy controls | Session-only analysis, clear-results control, 25-file cap and 10 MB per-file cap |
 
----
+## Scoring methodology
 
-## 📁 Project Structure
+When the job description contains skills from the configured skills vocabulary, the score is:
 
-```
-resume_parser/
-├── app.py              ← Streamlit UI & orchestration
-├── parser.py           ← Resume text extraction & field parsing
-├── ats.py              ← ATS scoring engine
-├── utils.py            ← Charts, PDF generation, helpers
-├── skills.csv          ← Skills vocabulary (~150 skills)
-├── requirements.txt    ← Python dependencies
-├── assets/             ← (optional) logo / images
-└── README.md
-```
+- **65% Skill match:** proportion of JD skills found in the resume.
+- **35% TF-IDF similarity:** cosine similarity between resume text and job-description text.
 
----
+When no known skills are found in the JD, the application uses TF-IDF similarity alone instead of incorrectly awarding a perfect skill score. Contact information and section completeness are displayed as document-quality indicators and do not influence candidate ranking.
 
-## ⚙️ Setup & Installation (Anaconda)
+This is a decision-support prototype, not an automated hiring decision-maker. Scores can reflect vocabulary and formatting differences and should never be used as the sole basis for hiring. Do not add protected characteristics or proxies to the scoring vocabulary. Review results with a human and validate the system on representative, consented resumes before operational use.
 
-### Step 1 — Create a conda environment
+## Run locally
 
 ```bash
-conda create -n ats_env python=3.11 -y
-conda activate ats_env
-```
-
-### Step 2 — Install dependencies
-
-```bash
+cd resume_parser
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
-```
-
-### Step 3 — Download the spaCy language model
-
-```bash
 python -m spacy download en_core_web_sm
-```
-
-### Step 4 — Run the app
-
-```bash
 streamlit run app.py
 ```
 
-The app opens automatically at `http://localhost:8501`
+The spaCy model is optional for name extraction; the parser falls back to the first suitable non-empty line when it is unavailable.
 
----
+## Deploy on Streamlit Community Cloud
 
-## 🚀 Usage
+1. Select this repository.
+2. Set **Main file path** to `resume_parser/app.py`.
+3. Set the app's Python version to 3.11 or a version supported by the pinned dependencies.
+4. Streamlit installs dependencies from `resume_parser/requirements.txt`.
+5. After deployment, upload a text-based PDF or DOCX and test against a sample job description.
 
-1. **Upload** one or more resume files (PDF or DOCX) using the sidebar uploader.
-2. **Paste** the full job description into the text area.
-3. Click **Analyze Resumes**.
-4. View:
-   - ATS Score gauge + sub-score radar chart
-   - Skill match overview (matched vs. missing)
-   - JD keyword coverage chart
-   - Candidate ranking (multi-upload)
-   - Education / Experience / Certifications sections
-5. Click **Download PDF Report** to save a full analysis report.
+Existing deployment: https://resume-screener-1st.streamlit.app/
 
----
+## Project structure
 
-## 📦 Dependencies
-
-| Package | Purpose |
-|---|---|
-| `streamlit` | Web UI framework |
-| `pdfplumber` | Primary PDF text extraction |
-| `PyPDF2` | PDF fallback extractor |
-| `spacy` | NER for candidate name extraction |
-| `pandas` | Data handling |
-| `numpy` | Numerical utilities |
-| `plotly` | Interactive charts |
-| `reportlab` | PDF report generation |
-| `python-docx` | DOCX file support |
-
----
-
-## 🔧 Customization
-
-### Add more skills
-Edit `skills.csv` — one skill per row under the `skill` column.
-
-### Adjust ATS weights
-In `ats.py`, edit the `WEIGHTS` dictionary:
-```python
-WEIGHTS = {
-    "skill_match": 45,
-    "keyword_density": 25,
-    "section_completeness": 20,
-    "contact_info": 10,
-}
 ```
-Values must sum to 100.
-
-### Change the color theme
-In `utils.py`, edit the color constants at the top:
-```python
-BRAND_COLOR = "#4F46E5"
-SUCCESS_COLOR = "#10B981"
-WARNING_COLOR = "#F59E0B"
-DANGER_COLOR  = "#EF4444"
+resume_parser/
+├── app.py
+├── parser.py
+├── ats.py
+├── utils.py
+├── skills.csv
+└── requirements.txt
 ```
 
----
+## Known limitations
 
-## 🛠️ Troubleshooting
+- Scanned/image-only PDFs are not OCR-processed; use selectable-text PDFs or OCR them before upload.
+- Parsing accuracy varies with resume layout, columns, tables and unusual formatting.
+- spaCy NER is optional; name extraction uses a heuristic fallback.
+- The Streamlit session is temporary. Do not upload sensitive candidate documents to a public demonstration without consent and an appropriate retention policy.
+- No resumes are intentionally written to persistent storage by the app.
 
-| Problem | Solution |
-|---|---|
-| `OSError: [E050] Can't find model 'en_core_web_sm'` | Run `python -m spacy download en_core_web_sm` |
-| `ModuleNotFoundError: No module named 'pdfplumber'` | Run `pip install -r requirements.txt` |
-| PDF shows no text | The PDF may be image-based (scanned). Try a text-based PDF. |
-| Name not detected | Check if the first lines of your resume contain a clear name. |
-| Low ATS score | Tailor your resume to include more keywords from the job description. |
+## Related original screening implementation
 
----
-## Live Deployment
+The companion repository `Resume-Screening-For-Company-s` contains a separate PDF screening prototype with TF-IDF and optional Sentence Transformers. This deployed parser/ATS app is the integrated portfolio entry point; the companion repository is retained as related implementation history.
 
-https://resume-screener-1st.streamlit.app/
+## License
 
-## 📄 License
-
-MIT — free to use and modify.
+MIT
