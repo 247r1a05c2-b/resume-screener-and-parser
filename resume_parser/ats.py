@@ -102,6 +102,25 @@ def _score_keyword_density(resume_text: str, jd_text: str) -> float:
         return 0.0
 
 
+
+def _score_section_completeness(parsed: dict) -> float:
+    """Return the fraction of important resume sections that are present."""
+    filled = sum(
+        1 for section in IMPORTANT_SECTIONS
+        if parsed.get(section) and str(parsed[section]).strip()
+    )
+    return filled / len(IMPORTANT_SECTIONS)
+
+
+def _score_contact_info(parsed: dict) -> float:
+    """Return the fraction of basic contact fields present (display only)."""
+    filled = sum(
+        1 for field in CONTACT_FIELDS
+        if parsed.get(field) and str(parsed[field]).strip()
+    )
+    return filled / len(CONTACT_FIELDS)
+
+
 # ---------------------------------------------------------------------------
 # Keyword frequency breakdown (for UI display)
 # ---------------------------------------------------------------------------
