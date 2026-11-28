@@ -227,7 +227,7 @@ with st.sidebar:
     st.markdown("### 📄 Upload Resumes")
     uploaded_files = st.file_uploader(
         "PDF or DOCX (multiple allowed)",
-        type=["pdf", "docx", "doc"],
+        type=["pdf", "docx"],
         accept_multiple_files=True,
         label_visibility="collapsed",
     )
@@ -242,6 +242,15 @@ with st.sidebar:
     st.session_state["jd_text"] = jd_text
 
     analyze_btn = st.button("🔍 Analyze Resumes", use_container_width=True, type="primary")
+    if st.button("🧹 Clear session results", use_container_width=True):
+        st.session_state["results"] = []
+        st.session_state["ranking"] = []
+        st.session_state["jd_text"] = ""
+        st.session_state["analyzed"] = False
+        st.rerun()
+
+    st.caption("Maximum 25 files · 10 MB per file · PDF/DOCX only")
+    st.caption("Results are session-only. Clear them before leaving a shared device.")
 
     st.markdown("---")
     st.markdown("#### ℹ️ How it works")
@@ -256,7 +265,7 @@ with st.sidebar:
     )
 
     st.markdown("---")
-    st.caption("AI Resume Parser v1.0  •  Powered by spaCy & Streamlit")
+    st.caption("AI Resume Intelligence v2.0  •  Parsing · TF-IDF · Skill Matching · Streamlit")
 
 
 # ---------------------------------------------------------------------------
@@ -280,6 +289,12 @@ st.markdown(
 )
 
 st.markdown("<br>", unsafe_allow_html=True)
+st.info(
+    "Decision-support prototype only. Scores reflect job-related skill overlap and "
+    "TF-IDF text similarity; they are not a measure of a person's overall ability. "
+    "Contact details and section completeness are shown separately and do not affect ranking. "
+    "Do not use this score as the sole basis for hiring."
+)
 
 
 # ---------------------------------------------------------------------------
@@ -287,16 +302,26 @@ st.markdown("<br>", unsafe_allow_html=True)
 # ---------------------------------------------------------------------------
 def run_analysis(files, jd: str):
     """Parse resumes and compute ATS scores; store results in session_state."""
+    if len(files) > 25:
+        st.error("Please upload no more than 25 resumes at a time.")
+        return
+
     results = []
     progress = st.progress(0, text="Parsing resumes…")
 
     for i, f in enumerate(files):
-        file_bytes = f.read()
+        file_bytes = f.getvalue()
+        if len(file_bytes) > 10 * 1024 * 1024:
+            st.warning(f"Skipped {f.name}: file exceeds the 10 MB limit.")
+            continue
         progress.progress(
             int((i / len(files)) * 60),
             text=f"Parsing {f.name} ({i+1}/{len(files)})…",
         )
         parsed = parse_resume(file_bytes, f.name, SKILLS_LIST)
+        if parsed.get("error"):
+            st.warning(f"Skipped {f.name}: {parsed['error']}")
+            continue
 
         progress.progress(
             int((i / len(files)) * 60 + 30),
@@ -313,6 +338,13 @@ def run_analysis(files, jd: str):
     progress.progress(100, text="Done!")
     time.sleep(0.4)
     progress.empty()
+
+    if not results:
+        st.session_state["results"] = []
+        st.session_state["ranking"] = []
+        st.session_state["analyzed"] = False
+        st.error("No readable PDF/DOCX resumes were found. Scanned PDFs without selectable text need OCR before upload.")
+        return
 
     ranked = rank_candidates(
         [{"filename": r["filename"], "name": r["parsed"].get("name", ""), "ats_score": r["ats"]["ats_score"]}
