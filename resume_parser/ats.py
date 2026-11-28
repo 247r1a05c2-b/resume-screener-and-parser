@@ -16,6 +16,8 @@ import logging
 from typing import Optional
 
 import pandas as pd
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import cosine_similarity
 
 logger = logging.getLogger(__name__)
 
@@ -23,10 +25,10 @@ logger = logging.getLogger(__name__)
 # Weight configuration (must sum to 100)
 # ---------------------------------------------------------------------------
 WEIGHTS = {
-    "skill_match": 45,       # Skills found in both resume and JD
-    "keyword_density": 25,   # General keyword overlap (non-skill words)
-    "section_completeness": 20,  # Presence of key resume sections
-    "contact_info": 10,      # Completeness of contact information
+    "skill_match": 65,       # Job-related skills found in both resume and JD
+    "keyword_density": 35,   # TF-IDF cosine similarity between resume and JD
+    "section_completeness": 0,  # Display-only; not part of candidate suitability
+    "contact_info": 0,          # Display-only; not part of candidate suitability
 }
 
 IMPORTANT_SECTIONS = ["education", "experience", "skills", "certifications"]
@@ -81,39 +83,37 @@ def _score_skill_match(
 
 def _score_keyword_density(resume_text: str, jd_text: str) -> float:
     """
-    TF-IDF-inspired keyword overlap.
-    Returns a score 0–1 based on what fraction of JD's important keywords
-    appear in the resume.
+    Compute TF-IDF cosine similarity between the resume and job description.
+    This is a job-text relevance signal, not a hiring decision.
     """
-    STOPWORDS = {
-        "the", "and", "for", "are", "with", "you", "will", "this", "that",
-        "have", "has", "been", "our", "your", "their", "from", "into",
-        "more", "can", "all", "any", "but", "not", "its", "also",
-        "new", "use", "used", "using", "able", "may", "well", "must",
-        "work", "role", "team", "strong", "good", "experience", "skills",
-    }
+    if not resume_text.strip() or not jd_text.strip():
+        return 0.0
 
-    jd_tokens = set(_tokenize(jd_text)) - STOPWORDS
-    resume_tokens = set(_tokenize(resume_text))
+    try:
+        vectorizer = TfidfVectorizer(
+            stop_words="english",
+            ngram_range=(1, 2),
+            sublinear_tf=True,
+            max_features=12000,
+        )
+        matrix = vectorizer.fit_transform([resume_text, jd_text])
+        return float(cosine_similarity(matrix[0:1], matrix[1:2])[0, 0])
+    except ValueError:
+        return 0.0
 
-    if not jd_tokens:
-        return 1.0
-
-    overlap = jd_tokens & resume_tokens
-    return len(overlap) / len(jd_tokens)
 
 
 def _score_section_completeness(parsed: dict) -> float:
-    """Score based on how many important sections are non-empty."""
+    """Return the fraction of important resume sections that are present."""
     filled = sum(
-        1 for sec in IMPORTANT_SECTIONS
-        if parsed.get(sec) and str(parsed[sec]).strip()
+        1 for section in IMPORTANT_SECTIONS
+        if parsed.get(section) and str(parsed[section]).strip()
     )
     return filled / len(IMPORTANT_SECTIONS)
 
 
 def _score_contact_info(parsed: dict) -> float:
-    """Score based on how many contact fields are present."""
+    """Return the fraction of basic contact fields present (display only)."""
     filled = sum(
         1 for field in CONTACT_FIELDS
         if parsed.get(field) and str(parsed[field]).strip()
@@ -161,25 +161,16 @@ def compute_ats_score(
     skills_list: list[str],
 ) -> dict:
     """
-    Compute ATS score and all sub-metrics.
+    Compute transparent job-related matching signals and document-quality metrics.
 
-    Args:
-        parsed_resume: Output of parser.parse_resume()
-        jd_text:       Raw job description text
-        skills_list:   Master skills vocabulary
-
-    Returns:
-        Dict with keys: ats_score, skill_match_pct, matched_skills,
-        missing_skills, keyword_score, section_score, contact_score,
-        jd_skills, keyword_df
+    Only skill overlap and TF-IDF job-description similarity contribute to the
+    candidate relevance score. Contact details and section completeness remain
+    visible as document-quality signals and never change candidate ranking.
     """
     resume_text = parsed_resume.get("raw_text", "")
     resume_skills = parsed_resume.get("skills", [])
 
-    # Extract JD skills
     jd_skills = _extract_jd_skills(jd_text, skills_list)
-
-    # Sub-scores (0.0 – 1.0)
     skill_score, matched_skills, missing_skills = _score_skill_match(
         resume_skills, jd_skills
     )
@@ -187,19 +178,18 @@ def compute_ats_score(
     sec_score = _score_section_completeness(parsed_resume)
     contact_score = _score_contact_info(parsed_resume)
 
-    # Weighted total (0–100)
-    ats_score = (
-        skill_score * WEIGHTS["skill_match"]
-        + kw_score * WEIGHTS["keyword_density"]
-        + sec_score * WEIGHTS["section_completeness"]
-        + contact_score * WEIGHTS["contact_info"]
-    )
+    if jd_skills:
+        ats_score = (
+            skill_score * WEIGHTS["skill_match"]
+            + kw_score * WEIGHTS["keyword_density"]
+        )
+    else:
+        # If no known skills can be identified in the JD, do not award a
+        # perfect skill-match score; rely on text similarity alone.
+        ats_score = kw_score * 100
+
     ats_score = round(min(max(ats_score, 0), 100), 1)
-
-    # Skill match percentage
     skill_match_pct = round(skill_score * 100, 1)
-
-    # Keyword DataFrame for chart
     kw_df = keyword_frequency(jd_text, resume_text)
 
     return {
